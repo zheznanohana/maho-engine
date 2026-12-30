@@ -445,13 +445,13 @@
           </div>
           <div class="field">
             <label>最大上下文 (--max-context)</label>
-            <input type="number" id="f_max_context" min="2048" max="131072" step="1024" oninput="onParamInput()">
+            <input type="number" id="f_max_context" min="2048" max="262144" step="1024" oninput="onParamInput()">
             <div class="ctx-pills">
-              <button type="button" class="pill-btn" onclick="setCtx(4096)">4K</button>
               <button type="button" class="pill-btn" onclick="setCtx(8192)">8K</button>
-              <button type="button" class="pill-btn" onclick="setCtx(16384)">16K</button>
               <button type="button" class="pill-btn" onclick="setCtx(32768)">32K</button>
               <button type="button" class="pill-btn" onclick="setCtx(65536)">64K</button>
+              <button type="button" class="pill-btn" onclick="setCtx(131072)">128K</button>
+              <button type="button" class="pill-btn" onclick="setCtx(262144)">256K</button>
             </div>
           </div>
           <div class="field">
