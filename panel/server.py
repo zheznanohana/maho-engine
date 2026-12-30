@@ -98,11 +98,11 @@ def find_basalt_paths() -> tuple[Path | None, Path | None]:
 
 PRESETS: dict[str, dict[str, Any]] = {
     "voltron_turbo": {
-        "name": "Voltron Turbo (推荐极速)",
-        "badge": "极速推荐",
-        "desc": "ReMoE v3 a15 路由 + D+C LoRA s100 + 全域专家画像 + DFlash2 16k 词表 + 宽松草稿，极致吞吐。",
+        "name": "Voltron Turbo (破百极速 · 104 tok/s)",
+        "badge": "破百极速",
+        "desc": "Stage 3B 中文 DFlash2 + ReMoE v3 a20 + 14k D+C LoRA + 1380 槽 + 8核 AVX-512（JSON 104.3 / 代码 64.0 / 数学 65.4 tok/s）。",
         "engine_cfg": {
-            "router": "profiles/remoe_v3/remoe_v3_blend_a15.safetensors",
+            "router": "profiles/remoe_v3/remoe_v3_blend_a20.safetensors",
             "lora": "profiles/remoe_v3/lora_s100/adapter_model.safetensors",
             "placement": "profiles/remoe_v3/remoe_v3_all_1240.prof",
             "draft_vocab": "profiles/draft_vocab_zh_en_16k.bin",
@@ -114,12 +114,12 @@ PRESETS: dict[str, dict[str, Any]] = {
             "expert_cache": "1380",
             "vram_reserve_mib": 384,
             "ram_reserve_mib": 1536,
-            "resident_budget_gib": "",
+            "resident_budget_gib": "1",
             "pool_workers": 7,
             "max_context": 4096,
             "kv": "int8",
-            "adapt_every": "",
-            "adapt_swaps": "",
+            "adapt_every": "1",
+            "adapt_swaps": "32",
         },
         "injection": {
             "default_temperature": 0.6,
@@ -127,9 +127,9 @@ PRESETS: dict[str, dict[str, Any]] = {
         },
     },
     "fast_balanced": {
-        "name": "Fast Balanced (稳态日常)",
-        "badge": "稳态日常",
-        "desc": "ReMoE a25 稳态路由 + LoRA s100 + 全域画像，更高 route_prior 强化缓存命中率，兼顾质量与速度。",
+        "name": "Fast Balanced (8/8 无暇冠军)",
+        "badge": "稳态推荐",
+        "desc": "Stage 3B 中文 DFlash2 + blend25 + 14k D+C LoRA + 1380 槽（长中文 55.5 / 代码 54.2 / JSON 67.3 tok/s，8/8 零复读）。",
         "engine_cfg": {
             "router": "profiles/remoe/remoe_blend_a25.safetensors",
             "lora": "profiles/remoe_v3/lora_s100/adapter_model.safetensors",
@@ -143,12 +143,12 @@ PRESETS: dict[str, dict[str, Any]] = {
             "expert_cache": "1380",
             "vram_reserve_mib": 384,
             "ram_reserve_mib": 1536,
-            "resident_budget_gib": "",
+            "resident_budget_gib": "1",
             "pool_workers": 7,
             "max_context": 4096,
             "kv": "int8",
-            "adapt_every": "",
-            "adapt_swaps": "",
+            "adapt_every": "1",
+            "adapt_swaps": "32",
         },
         "injection": {
             "default_temperature": 0.6,
