@@ -597,6 +597,13 @@ class ConfigStore:
                     ec["pool_workers"] = max(1, min(8, int(src["pool_workers"])))
                 if "max_context" in src:
                     ec["max_context"] = max(2048, min(262144, int(src["max_context"])))
+                if "kv_resident" in src:
+                    v = str(src["kv_resident"]).strip()
+                    ec["kv_resident"] = "" if v == "" else str(max(2048, min(65536, int(v))))
+                if "vision" in src and src["vision"] in ("off", "cpu", "dynamic"):
+                    ec["vision"] = src["vision"]
+                if "high_priority" in src:
+                    ec["high_priority"] = bool(src["high_priority"])
                 if "resident_budget_gib" in src:
                     v = str(src["resident_budget_gib"]).strip()
                     ec["resident_budget_gib"] = "" if v == "" else str(max(0.5, min(64.0, float(v))))
@@ -777,7 +784,13 @@ def build_basalt_argv(config: dict[str, Any]) -> list[str]:
         str(ec.get("kv", "nvfp4")),
     ]
     if int(ec.get("max_context", 4096)) >= 32768:
-        args += ["--kv-resident", "20480"]
+        kvr = str(ec.get("kv_resident") or "8192").strip()
+        args += ["--kv-resident", kvr]
+    vis_mode = str(ec.get("vision") or "off").strip().lower()
+    if vis_mode == "cpu":
+        args += ["--vision", "cpu", "--vision-cache-mib", "256"]
+    elif vis_mode == "dynamic":
+        args += ["--vision", "dynamic"]
     args += [
         "--vram-reserve-mib",
         str(int(ec.get("vram_reserve_mib", 384))),
@@ -965,6 +978,137 @@ class EngineManager:
         self.startup_info: dict[str, Any] = {}
         self.live_metrics: dict[str, Any] = {}
         self._stop_requested = False
+        self.optimizing: bool = False
+        self.last_opt_result: dict[str, Any] = {}
+
+    def optimize_async(self) -> tuple[bool, str]:
+        if self.no_backend_touch:
+            return False, "Auto-optimize disabled in safe mode."
+        with self.lock:
+            if self.optimizing:
+                return False, "Auto-optimize is already running."
+            if not self.is_running():
+                return False, "Start the engine first before running Auto-Optimize."
+            self.optimizing = True
+        threading.Thread(target=self._run_optimize_sequence, name="engine-optimizer", daemon=True).start()
+        return True, "一键测速调优已启动（基准测速 → 应用优化 → 复测，变慢>3%自动回滚）"
+
+    def _quick_bench(self, host: str, port: int) -> tuple[float, bool]:
+        """Run a concise ~220-token benchmark directly against local Basalt and return (tok/s, clean)."""
+        prompt = "请用清晰的要点总结 MoE 混合专家模型在 6GB 显存上如何通过专家缓存与投机解码加速，约 180 字。"
+        body = json.dumps({
+            "model": self.store.get()["injection"].get("model_alias", "Qwen4-35B-A3B"),
+            "messages": [{"role": "user", "content": prompt}],
+            "reasoning_effort": "none",
+            "max_tokens": 260,
+            "temperature": 0.6,
+        }).encode("utf-8")
+        conn: http.client.HTTPConnection | None = None
+        try:
+            t0 = time.monotonic()
+            conn = http.client.HTTPConnection(host, port, timeout=120.0)
+            conn.request("POST", "/v1/chat/completions", body=body, headers={"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            raw = resp.read()
+            dt = max(0.1, time.monotonic() - t0)
+            if resp.status != 200:
+                return 0.0, False
+            data = json.loads(raw.decode("utf-8", "replace"))
+            txt = (data.get("choices", [{}])[0].get("message", {}).get("content") or "")
+            usage = data.get("usage") or {}
+            comp_tok = int(usage.get("completion_tokens") or max(1, len(txt) // 2))
+            tps = round(comp_tok / dt, 1)
+            # Check for gibberish or heavy loop
+            bad = bool(re.search(r"([a-zA-Z0-9])\1{9,}|([a-zA-Z]{2,5})\2{4,}", txt))
+            if len(txt) >= 120:
+                grams = [txt[i : i + 12] for i in range(0, len(txt) - 12, 4)]
+                rep = 1.0 - len(set(grams)) / max(1, len(grams))
+                if rep > 0.15:
+                    bad = True
+            return tps, (not bad and len(txt) >= 60)
+        except Exception as e:
+            self.logs.add("panel", f"[opt] Benchmark error: {e}")
+            return 0.0, False
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    def _run_optimize_sequence(self) -> None:
+        try:
+            cfg_before = self.store.get()
+            gw = cfg_before["gateway"]
+            host, port = str(gw.get("backend_host", "127.0.0.1")), int(gw.get("backend_port", 18080))
+            self.logs.add("panel", "[opt] Step 1/3: Measuring baseline speed & quality...")
+            base_tps, base_ok = self._quick_bench(host, port)
+            self.logs.add("panel", f"[opt] Baseline: {base_tps:.1f} tok/s (clean={base_ok})")
+
+            ec = dict(cfg_before["engine_cfg"])
+            cand = dict(ec)
+            # Build safe candidate optimization step (never touches router weights unless already optimal)
+            cand["high_priority"] = True
+            cand["kv"] = "nvfp4"
+            cand["kv_resident"] = "8192"
+            cand["vram_reserve_mib"] = min(int(ec.get("vram_reserve_mib", 384)), 320)
+            cand["ram_reserve_mib"] = 768
+            cand["pool_workers"] = 7
+            cand["placement"] = "profiles/remoe_v3/remoe_v3_code_1240.prof"
+            if float(ec.get("route_prior", 0)) < 5.0:
+                cand["route_prior"] = 5.0
+                cand["route_tail_skip"] = 1
+                cand["relaxed_drafting"] = 0.35
+            elif int(ec.get("vram_reserve_mib", 384)) > 288:
+                cand["vram_reserve_mib"] = 288
+                cand["kv_resident"] = "4096"
+
+            if cand == ec:
+                res = {"action": "already_optimal", "base_tps": base_tps, "new_tps": base_tps, "rolled_back": False}
+                with self.lock:
+                    self.last_opt_result = res
+                self.logs.add("panel", f"[opt] Already at optimal sweet-spot ({base_tps:.1f} tok/s). No change needed.")
+                return
+
+            self.logs.add(
+                "panel",
+                f"[opt] Step 2/3: Testing candidate (kv_resident={cand['kv_resident']}, vram_res={cand['vram_reserve_mib']}, rp={cand['route_prior']}, ts={cand['route_tail_skip']}, rx={cand['relaxed_drafting']}, high_prio=True)...",
+            )
+            self.store.update({"engine_cfg": cand})
+            self._run_start_sequence(restart=True)
+            if not self.is_running():
+                raise RuntimeError("Candidate failed to start; rolling back.")
+
+            # Tiny warmup + real bench
+            self._quick_bench(host, port)
+            self.logs.add("panel", "[opt] Step 3/3: Re-benchmarking candidate...")
+            new_tps, new_ok = self._quick_bench(host, port)
+            self.logs.add("panel", f"[opt] Candidate: {new_tps:.1f} tok/s (clean={new_ok}) vs baseline {base_tps:.1f} tok/s")
+
+            # Auto-rollback if slower by >3% or quality failed
+            if (not new_ok) or (base_tps > 0 and new_tps < base_tps * 0.97):
+                self.logs.add("panel", "[opt] Candidate slower (>3%) or failed quality check -> AUTO-ROLLBACK!")
+                self.store.update({"engine_cfg": ec})
+                self._run_start_sequence(restart=True)
+                res = {"action": "rolled_back", "base_tps": base_tps, "new_tps": new_tps, "rolled_back": True}
+            else:
+                delta_pct = round(100.0 * (new_tps - base_tps) / max(0.1, base_tps), 1) if base_tps > 0 else 0.0
+                self.logs.add("panel", f"[opt] KEPT optimized config! {base_tps:.1f} -> {new_tps:.1f} tok/s ({delta_pct:+.1f}%)")
+                res = {"action": "kept", "base_tps": base_tps, "new_tps": new_tps, "delta_pct": delta_pct, "rolled_back": False}
+            with self.lock:
+                self.last_opt_result = res
+        except Exception as e:
+            self.logs.add("panel", f"[opt] Optimize error: {e} -> restoring previous config.")
+            try:
+                self.store.update({"engine_cfg": cfg_before["engine_cfg"]})
+                self._run_start_sequence(restart=True)
+            except Exception:
+                pass
+            with self.lock:
+                self.last_opt_result = {"action": "error_rolled_back", "error": str(e), "rolled_back": True}
+        finally:
+            with self.lock:
+                self.optimizing = False
 
     def is_running(self) -> bool:
         with self.lock:
@@ -1002,6 +1146,8 @@ class EngineManager:
                 "live_metrics": dict(self.live_metrics),
                 "command_preview": cmd_preview,
                 "no_backend_touch": self.no_backend_touch,
+                "optimizing": self.optimizing,
+                "last_opt_result": dict(self.last_opt_result),
             }
 
     def start_async(self, restart: bool = False) -> tuple[bool, str]:
@@ -1146,15 +1292,20 @@ class EngineManager:
                 self.live_metrics = {}
                 self._stop_requested = False
 
-            self.logs.add("panel", f"Launching basalt.exe on {backend_host}:{backend_port} ...")
+            high_prio = bool(cfg["engine_cfg"].get("high_priority", True))
+            prio_label = "HIGH priority" if high_prio else "NORMAL priority"
+            self.logs.add("panel", f"Launching basalt.exe ({prio_label}) on {backend_host}:{backend_port} ...")
             try:
+                cflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                if high_prio and os.name == "nt":
+                    cflags |= 0x00000080  # HIGH_PRIORITY_CLASS (protects AVX-512 expert pool threads)
                 proc = subprocess.Popen(
                     argv,
                     cwd=str(ROOT_DIR),
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     stdin=subprocess.DEVNULL,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    creationflags=cflags,
                     env=dict(os.environ, PYTHONUTF8="1", PYTHONUNBUFFERED="1"),
                 )
                 job = create_job_for(proc)
@@ -1624,6 +1775,11 @@ class PanelHandler(BaseHTTPRequestHandler):
         if path == "/api/engine/stop":
             ok, msg = self.server.engine.stop_async()
             self._send_json(200, {"ok": ok, "message": msg, "engine": self.server.engine.info()})
+            return
+
+        if path == "/api/optimize":
+            ok, msg = self.server.engine.optimize_async()
+            self._send_json(200 if ok else 409, {"ok": ok, "message": msg, "engine": self.server.engine.info()})
             return
 
         if path == "/api/logs/clear":

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Qwen4-35B-A3B STQ · Basalt 控制台 & API 网关</title>
+<title>Maho Engine 魔法引擎 · 6GB 35B MoE 控制台 &amp; API 网关</title>
 <style>
   :root {
     --bg: #0b0e14;
@@ -309,10 +309,10 @@
 
 <header class="topbar">
   <div class="brand">
-    <div class="brand-logo">STQ</div>
+    <div class="brand-logo">魔法</div>
     <div>
-      <h1>Qwen4-35B-A3B STQ · Basalt 控制台 &amp; API 网关</h1>
-      <div class="sub">OpenAI / Anthropic 兼容代理 · 实时 SSE 零缓冲流式 · 路由热切与参数调优</div>
+      <h1>Maho Engine（魔法引擎）· Qwen4-35B-A3B 6GB 控制台 &amp; API 网关</h1>
+      <div class="sub">OpenAI / Anthropic 兼容代理 · 6 档质量↔速度拉条 · 纯净去提示词 · HIGH 优先级 &amp; 一键测速回滚</div>
     </div>
   </div>
   <div class="top-actions">
@@ -322,6 +322,7 @@
     </div>
     <button id="btnStart" class="btn-success" onclick="engineAction('start')">启动引擎</button>
     <button id="btnRestart" class="btn-primary" onclick="engineAction('restart')">应用并重启</button>
+    <button id="btnOptimize" style="background:#7c3aed; border-color:#a78bfa; color:#fff;" onclick="runAutoOptimize()">⚡ 一键测速调优</button>
     <button id="btnStop" class="btn-danger" onclick="engineAction('stop')">停止引擎</button>
   </div>
 </header>
@@ -518,6 +519,30 @@
               <button type="button" class="pill-btn" onclick="setCtx(131072)">128K</button>
               <button type="button" class="pill-btn" onclick="setCtx(262144)">256K</button>
             </div>
+          </div>
+          <div class="field">
+            <label>KV 显存常驻格数 (--kv-resident)</label>
+            <select id="f_kv_resident" onchange="onParamInput()">
+              <option value="4096">4096 (最省显存 · 更多热专家槽)</option>
+              <option value="8192">8192 (推荐 · 128K 甜点平衡)</option>
+              <option value="16384">16384 (中长上下文高速)</option>
+              <option value="20480">20480 (最大常驻 KV)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>多模态识图引擎 (--vision · 保护6GB显存)</label>
+            <select id="f_vision" onchange="onParamInput()">
+              <option value="off">off (关闭识图 · 0 显存占用)</option>
+              <option value="cpu">cpu (纯 CPU 识图 · 绝不抢 6GB 显存)</option>
+              <option value="dynamic">dynamic (仅看图瞬间借用专家槽)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>进程调度优先级 (防后台抢占 AVX-512)</label>
+            <select id="f_high_priority" onchange="onParamInput()">
+              <option value="true">HIGH 高优先级 (推荐 · 稳速防抖)</option>
+              <option value="false">NORMAL 普通优先级</option>
+            </select>
           </div>
           <div class="field">
             <label>Adapt Every (可选)</label>
@@ -946,8 +971,11 @@ function fillFormFromConfig(cfg) {
   el('f_ram_reserve_mib').value = ec.ram_reserve_mib ?? 1536;
   el('f_resident_budget_gib').value = ec.resident_budget_gib ?? '';
   el('f_pool_workers').value = ec.pool_workers ?? 7;
-  el('f_max_context').value = ec.max_context ?? 4096;
-  el('f_kv').value = ec.kv ?? 'int8';
+  el('f_max_context').value = ec.max_context ?? 131072;
+  el('f_kv').value = ec.kv ?? 'nvfp4';
+  el('f_kv_resident').value = String(ec.kv_resident || '8192');
+  el('f_vision').value = ec.vision || 'off';
+  el('f_high_priority').value = (ec.high_priority === false) ? 'false' : 'true';
   el('f_adapt_every').value = ec.adapt_every ?? '';
   el('f_adapt_swaps').value = ec.adapt_swaps ?? '';
 
@@ -988,6 +1016,9 @@ function collectConfigPayload() {
       pool_workers: Number(el('f_pool_workers').value),
       max_context: Number(el('f_max_context').value),
       kv: el('f_kv').value,
+      kv_resident: el('f_kv_resident').value,
+      vision: el('f_vision').value,
+      high_priority: el('f_high_priority').value === 'true',
       adapt_every: el('f_adapt_every').value.trim(),
       adapt_swaps: el('f_adapt_swaps').value.trim(),
     },
@@ -1023,6 +1054,16 @@ async function saveConfigOnly() {
   }
 }
 
+async function runAutoOptimize() {
+  try {
+    const res = await api('/api/optimize', { method: 'POST', body: '{}' });
+    toast(res.message || '一键测速调优已启动，请看实时日志');
+    await pollTelemetry();
+  } catch (e) {
+    toast('启动调优失败: ' + e.message);
+  }
+}
+
 async function engineAction(action) {
   try {
     const payload = (action === 'start' || action === 'restart') ? collectConfigPayload() : {};
@@ -1050,9 +1091,13 @@ function renderEngineAndTelemetry(engine, tel) {
   pill.className = 'status-pill st-' + st;
   el('statusText').textContent = labels[st] || st;
 
-  const busy = (st === 'patching' || st === 'starting' || st === 'stopping');
+  const busy = (st === 'patching' || st === 'starting' || st === 'stopping' || !!engine.optimizing);
   el('btnStart').disabled = busy || st === 'running' || !!engine.no_backend_touch;
   el('btnRestart').disabled = busy || !!engine.no_backend_touch;
+  if (el('btnOptimize')) {
+    el('btnOptimize').disabled = busy || st !== 'running' || !!engine.no_backend_touch;
+    el('btnOptimize').textContent = engine.optimizing ? '⚡ 正在测速调优...' : '⚡ 一键测速调优';
+  }
   el('btnStop').disabled = (st === 'stopped' || st === 'stopping');
 
   // Error banner

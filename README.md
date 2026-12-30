@@ -1,6 +1,11 @@
-# Qwen4-35B-A3B on 6 GB VRAM — 19.6 → 104.3 tok/s Toolkit & API Panel
+# ✨ Maho Engine（魔法引擎）· 6 GB VRAM 35B MoE Turbo Toolkit
 
-> **Running a 35B MoE LLM (`Qwen4-35B-A3B`) on a 6 GB RTX 3060 Laptop GPU at 55–104 tok/s** via Hardware-Aware ReMoE Router Distillation, Zero-Overhead D+C Shared-Expert LoRA, Bilingual `DFlash 2` Speculative Distillation, Exact-Slot Dynamic Profiling, 8-Core AVX-512 Scheduling, and a Zero-Dependency Local API Control Panel (ready for `dsh` & any OpenAI/Anthropic client).
+[![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-d97706)](LICENSE)
+[![Commercial](https://img.shields.io/badge/Commercial-Contact%20Author-6366f1)](COMMERCIAL-LICENSE.md)
+![GPU](https://img.shields.io/badge/GPU-RTX%203060%20Laptop%206GB-0ea5e9)
+![Speed](https://img.shields.io/badge/Sweet%20Spot-71.6%20(Peak%20104.3)%20tok%2Fs-22c55e)
+
+> **Maho Engine（魔法引擎）— Running a 35B MoE LLM (`Qwen4-35B-A3B`) on a 6 GB RTX 3060 Laptop GPU at 71.6 avg / 104.3 peak tok/s** via Hardware-Aware ReMoE Router Distillation, D+C Shared-Expert LoRA, Bilingual NVFP4 `DFlash 2` Speculative Distillation, Exact-Slot Latency Profiling, 8-Core AVX-512 `HIGH_PRIORITY` Scheduling, a **6-Tier Quality↔Speed Slider**, Auto-Optimize with Rollback, Gate-28 Quality Suite, and a Zero-Dependency Local API Control Panel (ready for `pi`, `dsh`, and any OpenAI/Anthropic client).
 
 [中文完整消融与技术报告 (REPORT_ZH.md)](REPORT_ZH.md) · [6-Tier 100-Pt Ablation Report (ABLATION_REPORT.md)](ABLATION_REPORT.md) · [Colab L4 Distillation Guide (colab/README.md)](colab/README.md) · [Download Trained Weights (Releases)](https://github.com/zheznanohana/qwen4-35b-6gb-turbo/releases/tag/v1.0.0)
 
@@ -39,10 +44,12 @@ Every single benchmark below is **automatically audited for n-gram repetition, v
 3. **Exact-Slot Latency-Weighted Profiling & 8-Core AVX-512 Scheduling**
    - Interleaved exact-1,240-slot `.prof` tables (`profiles/remoe_v3_*.prof`, including dedicated General / Coding / Chinese pools) prevent deep-layer slot starvation on 6 GB VRAM.
    - Verified `basalt.exe` ships native `stq pair avx512 tables`; bumping `--pool-workers` from `5 → 7` utilizes all 8 physical AVX-512 cores on i7-11800H (`code +11%`, `python +14%`).
-4. **Zero-Dependency Web Control Panel, 6-Tier Quality↔Speed Slider & `pi` Pure+Web Mode (`panel/`, `pi-extensions/`)**
+4. **Maho Engine Web Control Panel, 6-Tier Slider, Auto-Optimize & `pi` Pure+Web Mode (`panel/`, `pi-extensions/`, `benchmarks/`)**
    - Ready to plug directly into **`pi`**, **`dsh`**, OpenAI SDK, Anthropic SDK, or any agent CLI on `http://127.0.0.1:8000/v1`.
    - **6-Tier Quality ↔ Speed Slider** backed by a 10-point 5-domain 100-pt ablation ([ABLATION_REPORT.md](ABLATION_REPORT.md)): slide from **Tier 0 (`100/100 @ 22.4 tok/s`, 100% lossless)** → **Tier 3 (`85/100 @ 71.6 tok/s, peak 101.3 tok/s`)** → **Tier 5 (`60–104 tok/s` draft)**.
-   - Real-time zero-buffering SSE streaming proxy, instant **Pure Mode** (`strip_system_prompt` / `strip_tools`), toggleable CoT thinking, zero-dep `pi` `web_search` + `web_fetch` extension (`pi-extensions/web-tools.ts`), live NVML GPU telemetry, and automatic router hot-patching.
+   - **6GB-First Runtime Guards**: Windows `HIGH_PRIORITY_CLASS` process scheduling for AVX-512 expert threads, tighter `--kv-resident 8192` (configurable `4096–20480`) to preserve hot expert slots on 128K context, optional CPU-only vision (`--vision cpu`) so vision encoders never steal 6 GB VRAM, and **⚡ One-Click Auto-Optimize (`/api/optimize`)** with automatic >3%-regression rollback.
+   - **Standard Gate-28 Quality Suite** (`benchmarks/quality_gate28.py`): 28 deterministic auto-graded items (8 Math, 6 real-executed Python unit tests, 4 strict JSON, 4 Logic, 4 Knowledge, 2 SVG/Writing).
+   - Real-time zero-buffering SSE streaming proxy, instant **Pure Mode** (`strip_system_prompt` / `strip_tools`), toggleable CoT thinking, and zero-dep `pi` `web_search` + `web_fetch` extension (`pi-extensions/web-tools.ts`).
 
 ---
 
@@ -83,4 +90,5 @@ export OPENAI_MODEL="Qwen4-35B-A3B"
 - `REPORT_ZH.md` — Full Chinese A→G ablation report & hardware roofline analysis
 
 ## License
-MIT License. Base model weights (`Qwen4-35B-A3B`, `DFlash 2`, `STQ-Basalt`) remain subject to their respective upstream licenses.
+**Maho Engine（魔法引擎）** is licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** (100% free for personal, academic, research, and non-commercial use). For commercial use or redistribution, see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).  
+Base model weights (`Qwen4-35B-A3B`, `DFlash 2`, `STQ-Basalt`) and upstream `Basalt-Ampere` remain subject to their respective upstream licenses.
