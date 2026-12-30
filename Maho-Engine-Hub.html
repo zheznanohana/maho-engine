@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>✨ Maho Engine（魔法引擎）· 一站式启动导航</title>
+<style>
+  :root {
+    --bg: #080c14;
+    --card: #111827;
+    --elev: #1a2336;
+    --border: #26334d;
+    --text: #e6edf7;
+    --dim: #94a3b8;
+    --accent: #38bdf8;
+    --purple: #a78bfa;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+    --sans: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(circle at top, #13203b 0%, var(--bg) 55%);
+    color: var(--text); font-family: var(--sans); min-height: 100vh; padding: 28px 20px 50px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .hero {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+    background: rgba(17, 24, 39, 0.9); border: 1px solid var(--border); border-radius: 14px; padding: 20px 24px;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.4);
+  }
+  .hero-left { display: flex; align-items: center; gap: 14px; }
+  .logo {
+    width: 48px; height: 48px; border-radius: 12px; font-weight: 800; font-size: 18px; color: #06101f;
+    background: linear-gradient(135deg, #38bdf8, #a78bfa); display: grid; place-items: center;
+    box-shadow: 0 0 24px rgba(56, 189, 248, 0.35);
+  }
+  .hero h1 { margin: 0; font-size: 20px; }
+  .hero p { margin: 3px 0 0; font-size: 13px; color: var(--dim); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px;
+    background: var(--elev); border: 1px solid var(--border); font-size: 13px; font-weight: 600;
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--amber); }
+  .online .dot { background: var(--green); box-shadow: 0 0 10px var(--green); }
+
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
+    display: flex; flex-direction: column; gap: 10px; transition: border-color 0.15s, transform 0.12s;
+  }
+  .card:hover { border-color: #3b5280; }
+  .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .card h2 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .tag {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600;
+    background: rgba(56, 189, 248, 0.15); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.35);
+  }
+  .tag-g { background: rgba(34,197,94,0.14); color: #86efac; border-color: rgba(34,197,94,0.35); }
+  .tag-p { background: rgba(167,139,250,0.15); color: var(--purple); border-color: rgba(167,139,250,0.35); }
+  .desc { font-size: 13px; color: var(--dim); line-height: 1.55; margin: 0; }
+  .file-ref {
+    font-family: var(--mono); font-size: 12px; color: #7dd3fc; background: #0a101d;
+    border: 1px solid var(--border); border-radius: 7px; padding: 6px 10px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  button, a.btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    text-decoration: none; font-family: inherit; font-size: 13px; font-weight: 600;
+    padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--elev); color: var(--text); cursor: pointer; transition: 0.15s;
+  }
+  button:hover, a.btn:hover { border-color: var(--accent); background: #22304d; }
+  .btn-primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+  .btn-primary:hover { background: #0ea5e9; }
+  .btn-teal { background: #0f766e; border-color: #2dd4bf; color: #fff; }
+  .btn-teal:hover { background: #0d9488; }
+  .btn-indigo { background: #4338ca; border-color: #818cf8; color: #fff; }
+  .btn-indigo:hover { background: #4f46e5; }
+  .btn-purple { background: #7c3aed; border-color: #a78bfa; color: #fff; }
+  .btn-purple:hover { background: #8b5cf6; }
+
+  .offline-tip {
+    display: none; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fde68a; border-radius: 10px; padding: 12px 16px; font-size: 13px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--dim); font-weight: 600; }
+  code { font-family: var(--mono); background: #0b1120; padding: 2px 6px; border-radius: 5px; color: #93c5fd; font-size: 12px; }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; background: #1e293b; border: 1px solid var(--accent);
+    color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;
+    opacity: 0; transform: translateY(10px); pointer-events: none; transition: 0.2s;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="hero-left">
+      <div class="logo">魔法</div>
+      <div>
+        <h1>✨ Maho Engine（魔法引擎）· 一站式启动中心</h1>
+        <p>RTX 3060 6GB 跑 Qwen4-35B-A3B · 128K 上下文 · 6 档拉条（22–104 tok/s）· 以后只看这一页就够了</p>
+      </div>
+    </div>
+    <div id="statusPill" class="pill">
+      <span class="dot"></span>
+      <span id="statusText">正在检测本地后台 127.0.0.1:8000 ...</span>
+    </div>
+  </header>
+
+  <div id="offlineTip" class="offline-tip">
+    ⚠️ 检测到 Maho Engine 后台尚未启动。请先在 <code>E:\newmodel\</code> 文件夹里双击 <strong><code>00-启动魔法引擎.cmd</code></strong>（或 <code>Start-Panel.cmd</code>），3 秒启动后本页所有一键启动按钮就会亮起！
+  </div>
+
+  <section class="grid">
+    <!-- Card 1: Control Panel -->
+    <div class="card" style="border-color: rgba(56,189,248,0.45);">
+      <div class="card-top">
+        <h2>🎛️ 1. 魔法引擎控制台 &amp; 6 档拉条</h2>
+        <span class="tag">第一步先开它</span>
+      </div>
+      <p class="desc">后台 API 网关（<code>http://127.0.0.1:8000/v1</code>）+ 顶部 6 档「精致缓慢 ↔ 潦草极速」滑块 + 实时显存/温度监控 + 一键测速回滚 + 纯净模式与思考开关。</p>
+      <div class="file-ref">
+        <span>E:\newmodel\00-启动魔法引擎.cmd</span>
+        <button style="padding:3px 8px; font-size:11px;" onclick="copyTxt('E:\\newmodel\\00-启动魔法引擎.cmd')">复制路径</button>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="http://127.0.0.1:8000" target="_blank">🚀 打开 Web 控制台</a>
+        <button onclick="callApi('/api/optimize', '已启动一键测速调优（变慢自动回滚）')">⚡ 一键测速调优</button>
+      </div>
+    </div>
+
+    <!-- Card 2: pi Pure + Web -->
+    <div class="card" style="border-color: rgba(45,212,191,0.4);">
+      <div class="card-top">
+        <h2>💬 2. 纯净联网版 pi（日常聊天首选）</h2>
+        <span class="tag tag-g">零系统提示词 + 联网</span>
+      </div>
+      <p class="desc">直连本地 Qwen4-35B（不启 CLIProxyAPI），干掉一切臃肿系统提示词，只挂极轻量的 <code>web_search</code> 必应搜索 + <code>web_fetch</code> 抓网页，首字延迟极低，自动 16K 压缩。</p>
+      <div class="file-ref">
+        <span>E:\newmodel\Start-Pi-Pure.cmd</span>
+        <button style="padding:3px 8px; font-size:11px;" onclick="copyTxt('E:\\newmodel\\Start-Pi-Pure.cmd')">复制路径</button>
+      </div>
+      <div class="actions">
+        <button class="btn-teal" onclick="launch('pi_pure')">💬 一键弹出纯净版 pi</button>
+      </div>
+    </div>
+
+    <!-- Card 3: pi Agent -->
+    <div class="card" style="border-color: rgba(129,140,248,0.4);">
+      <div class="card-top">
+        <h2>🤖 3. Agent 编程版 pi（写代码 / 跑命令）</h2>
+        <span class="tag tag-p">读写文件 + Bash + 联网</span>
+      </div>
+      <p class="desc">带完整 <code>read / write / edit / bash</code> 本地工具和联网搜索，可以让 Qwen4-35B 直接帮你写文件、跑 Python 校验、做网页、修 Bug。</p>
+      <div class="file-ref">
+        <span>E:\newmodel\Start-Pi-Agent.cmd</span>
+        <button style="padding:3px 8px; font-size:11px;" onclick="copyTxt('E:\\newmodel\\Start-Pi-Agent.cmd')">复制路径</button>
+      </div>
+      <div class="actions">
+        <button class="btn-indigo" onclick="launch('pi_agent')">🤖 一键弹出 Agent 版 pi</button>
+      </div>
+    </div>
+
+    <!-- Card 4: Quality Gate & Repo -->
+    <div class="card">
+      <div class="card-top">
+        <h2>🧪 4. Gate-28 验脑测试 &amp; 项目文档</h2>
+        <span class="tag">28 题客观门禁</span>
+      </div>
+      <p class="desc">调完参数怕模型变傻？一键跑 28 题标准门禁（数学 + Python 真跑单测 + JSON + 逻辑 + SVG），还有完整消融报告与 GitHub 开源仓库。</p>
+      <div class="file-ref">
+        <span>E:\newmodel\benchmarks\quality_gate28.py</span>
+        <button style="padding:3px 8px; font-size:11px;" onclick="copyTxt('python E:\\newmodel\\benchmarks\\quality_gate28.py')">复制命令</button>
+      </div>
+      <div class="actions">
+        <button class="btn-purple" onclick="launch('gate28')">🧪 一键跑 Gate-28</button>
+        <button onclick="launch('explorer')">📂 打开 E:\newmodel</button>
+        <a class="btn" href="https://github.com/zheznanohana/maho-engine" target="_blank">🌐 GitHub (maho-engine)</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Cheatsheet -->
+  <section class="card">
+    <div class="card-top">
+      <h2>📌 常用快捷键与 6 档拉条速查（防忘备忘录）</h2>
+      <span class="tag">随时翻看</span>
+    </div>
+    <div class="grid" style="gap: 16px;">
+      <div>
+        <table>
+          <thead><tr><th>pi 里按什么 / 敲什么</th><th>干什么用</th></tr></thead>
+          <tbody>
+            <tr><td><code>/thinking</code> 或 <code>Shift+Tab</code></td><td>弹出 TUI 选择器 / 循环切换 CoT 思考强度</td></tr>
+            <tr><td><code>Ctrl+T</code></td><td>折叠 / 展开思考过程（CoT）块</td></tr>
+            <tr><td><code>/compact</code></td><td>手动压缩上下文（默认超过 16K 自动压缩）</td></tr>
+            <tr><td><code>/new</code></td><td>开启干净新会话（如果某轮输出跑偏，敲它重置）</td></tr>
+            <tr><td><code>/quit</code> 或连按两次 <code>Ctrl+C</code></td><td>退出 pi</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <table>
+          <thead><tr><th>控制台拉条档位</th><th>实测均速 / 峰值</th><th>能力保留</th><th>怎么选</th></tr></thead>
+          <tbody>
+            <tr><td><strong>档位 0 · 原版无损</strong></td><td>22.4 / 27.4 t/s</td><td><strong>100%</strong></td><td>严谨算法 / 生产代码</td></tr>
+            <tr><td><strong>档位 2 · 稳态长CoT</strong></td><td>44–55 / 62 t/s</td><td>~90%</td><td>超长多轮思考防漂移</td></tr>
+            <tr><td><strong>档位 3 · 黄金甜点 ⭐</strong></td><td><strong>71.6 / 101.3 t/s</strong></td><td><strong>85%</strong></td><td><strong>日常主力（无需切路由）</strong></td></tr>
+            <tr><td><strong>档位 4 · ReMoE高命中</strong></td><td>64.7 / 97.9 t/s</td><td>87.5%</td><td>JSON / 写作 / 极低读盘</td></tr>
+            <tr><td><strong>档位 5 · 极限狂飙</strong></td><td>60–104 t/s</td><td>62.5%</td><td>头脑风暴 / 潦草草图</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+<div id="toast" class="toast"></div>
+<script>
+const API_BASE = 'http://127.0.0.1:8000';
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => t.classList.remove('show'), 2800);
+}
+async function copyTxt(s) {
+  try { await navigator.clipboard.writeText(s); toast('已复制: ' + s); } catch { toast(s); }
+}
+async function checkStatus() {
+  const pill = document.getElementById('statusPill');
+  const txt = document.getElementById('statusText');
+  const tip = document.getElementById('offlineTip');
+  try {
+    const r = await fetch(API_BASE + '/api/telemetry?since=0', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    const st = d.engine?.status || 'unknown';
+    const tel = d.telemetry || {};
+    pill.classList.add('online');
+    tip.style.display = 'none';
+    txt.textContent = `后台在线 (${st}) · 显存 ${tel.vram ?? '--'}/${tel.vtotal ?? '--'} MiB · ${tel.temp ?? '--'}°C`;
+  } catch {
+    pill.classList.remove('online');
+    tip.style.display = 'block';
+    txt.textContent = '后台未启动（请双击 00-启动魔法引擎.cmd）';
+  }
+}
+async function launch(target) {
+  try {
+    const r = await fetch(API_BASE + '/api/launch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    toast(d.message || '已启动！');
+  } catch (e) {
+    toast('需要先双击 00-启动魔法引擎.cmd 启动后台（' + e.message + '）');
+  }
+}
+async function callApi(path, okMsg) {
+  try {
+    const r = await fetch(API_BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.message || d.error || ('HTTP ' + r.status));
+    toast(d.message || okMsg);
+  } catch (e) {
+    toast('调用失败: ' + e.message);
+  }
+}
+checkStatus();
+setInterval(checkStatus, 3000);
+</script>
+</body>
+</html>

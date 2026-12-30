@@ -1782,6 +1782,27 @@ class PanelHandler(BaseHTTPRequestHandler):
             self._send_json(200 if ok else 409, {"ok": ok, "message": msg, "engine": self.server.engine.info()})
             return
 
+        if path == "/api/launch":
+            try:
+                body = self._read_json_body()
+                target = str(body.get("target") or "").strip()
+                allowed = {
+                    "pi_pure": (["cmd.exe", "/c", "start", "Maho Engine - pi Pure", "cmd.exe", "/k", str(ROOT_DIR / "Start-Pi-Pure.cmd")], "纯净联网版 pi"),
+                    "pi_agent": (["cmd.exe", "/c", "start", "Maho Engine - pi Agent", "cmd.exe", "/k", str(ROOT_DIR / "Start-Pi-Agent.cmd")], "Agent 编程版 pi"),
+                    "gate28": (["cmd.exe", "/c", "start", "Maho Engine - Gate-28", "cmd.exe", "/k", f"python -u \"{ROOT_DIR / 'benchmarks' / 'quality_gate28.py'}\""], "Gate-28 28题验脑测试"),
+                    "explorer": (["explorer.exe", str(ROOT_DIR)], "Maho Engine 文件夹"),
+                }
+                if target not in allowed:
+                    self._send_json(400, {"ok": False, "error": f"Unknown launch target: {target}"})
+                    return
+                cmd, label = allowed[target]
+                subprocess.Popen(cmd, cwd=str(ROOT_DIR))
+                self.server.logs.add("panel", f"Launched {label} ({target}).")
+                self._send_json(200, {"ok": True, "message": f"已弹出启动：{label}"})
+            except Exception as e:
+                self._send_json(500, {"ok": False, "error": str(e)})
+            return
+
         if path == "/api/logs/clear":
             self.server.logs.clear()
             self._send_json(200, {"ok": True})

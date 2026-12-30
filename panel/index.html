@@ -323,6 +323,8 @@
     <button id="btnStart" class="btn-success" onclick="engineAction('start')">启动引擎</button>
     <button id="btnRestart" class="btn-primary" onclick="engineAction('restart')">应用并重启</button>
     <button id="btnOptimize" style="background:#7c3aed; border-color:#a78bfa; color:#fff;" onclick="runAutoOptimize()">⚡ 一键测速调优</button>
+    <button style="background:#0f766e; border-color:#2dd4bf; color:#fff;" onclick="launchLocal('pi_pure')">💬 开纯净 pi</button>
+    <button style="background:#1d4ed8; border-color:#60a5fa; color:#fff;" onclick="launchLocal('pi_agent')">🤖 开 Agent pi</button>
     <button id="btnStop" class="btn-danger" onclick="engineAction('stop')">停止引擎</button>
   </div>
 </header>
@@ -1051,6 +1053,15 @@ async function saveConfigOnly() {
     toast('配置已保存到 panel/config.json');
   } catch (e) {
     toast('保存失败: ' + e.message);
+  }
+}
+
+async function launchLocal(target) {
+  try {
+    const res = await api('/api/launch', { method: 'POST', body: JSON.stringify({ target }) });
+    toast(res.message || '已启动');
+  } catch (e) {
+    toast('启动失败: ' + e.message);
   }
 }
 
