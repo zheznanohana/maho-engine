@@ -156,9 +156,9 @@ PRESETS: dict[str, dict[str, Any]] = {
         },
     },
     "coding_dedicated": {
-        "name": "Coding Dedicated (写代码专用)",
-        "badge": "代码专用",
-        "desc": "面向编程优化的 remoe_v3_code_1240 专家驻留画像，搭配稳态路由与 D+C LoRA，适合接入 dsh / IDE。",
+        "name": "dsh Agent / 写代码 32K (长上下文推荐)",
+        "badge": "dsh 推荐",
+        "desc": "专为 dsh 等 Agent 工具优化：32K 上下文 + NVFP4 KV（仅占 224 MiB）+ 自动满槽 + 代码专家画像 + 14k D+C LoRA。",
         "engine_cfg": {
             "router": "profiles/remoe/remoe_blend_a25.safetensors",
             "lora": "profiles/remoe_v3/lora_s100/adapter_model.safetensors",
@@ -169,15 +169,15 @@ PRESETS: dict[str, dict[str, Any]] = {
             "route_prior": 7.5,
             "route_tail_skip": 2,
             "relaxed_drafting": 0.45,
-            "expert_cache": "1380",
+            "expert_cache": "auto",
             "vram_reserve_mib": 384,
             "ram_reserve_mib": 1536,
-            "resident_budget_gib": "",
+            "resident_budget_gib": "1",
             "pool_workers": 7,
-            "max_context": 4096,
-            "kv": "int8",
-            "adapt_every": "",
-            "adapt_swaps": "",
+            "max_context": 32768,
+            "kv": "nvfp4",
+            "adapt_every": "1",
+            "adapt_swaps": "32",
         },
         "injection": {
             "default_temperature": 0.6,
@@ -371,7 +371,7 @@ class ConfigStore:
                 if "pool_workers" in src:
                     ec["pool_workers"] = max(1, min(8, int(src["pool_workers"])))
                 if "max_context" in src:
-                    ec["max_context"] = max(2048, min(32768, int(src["max_context"])))
+                    ec["max_context"] = max(2048, min(131072, int(src["max_context"])))
                 if "resident_budget_gib" in src:
                     v = str(src["resident_budget_gib"]).strip()
                     ec["resident_budget_gib"] = "" if v == "" else str(max(0.5, min(64.0, float(v))))
@@ -546,7 +546,8 @@ def build_basalt_argv(config: dict[str, Any]) -> list[str]:
         "--gpu",
         "0",
         "--max-context",
-        str(int(ec.get("max_context", 4096))),
+        str(int(ec.get("max_context", 32768))),
+        "--fit-max-tokens",
         "--kv",
         str(ec.get("kv", "int8")),
         "--vram-reserve-mib",
