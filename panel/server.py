@@ -1072,6 +1072,13 @@ def apply_request_injection(path: str, raw_body: bytes, config: dict[str, Any]) 
             ctk["enable_thinking"] = False
             changed = True
 
+    # Safeguard for agent clients (like dsh) that miscompute max_tokens = max(1, client_ctx - prompt_tokens)
+    if len(raw_body) > 2000:
+        for mk in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
+            if mk in obj and isinstance(obj[mk], (int, float)) and obj[mk] <= 16:
+                obj[mk] = 8192
+                changed = True
+
     if not changed:
         return raw_body
     return json.dumps(obj, ensure_ascii=False).encode("utf-8")
