@@ -126,6 +126,38 @@
   .bar { height: 5px; background: #0c1018; border-radius: 99px; overflow: hidden; margin-top: 3px; }
   .bar-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #818cf8); transition: width 0.35s; }
 
+  /* Quality-Speed Slider */
+  .qs-wrap { display: flex; flex-direction: column; gap: 12px; }
+  .qs-track-wrap { position: relative; padding: 6px 2px 2px; }
+  .qs-slider {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 10px; border-radius: 99px; outline: none;
+    background: linear-gradient(90deg, #22c55e 0%, #38bdf8 40%, #818cf8 65%, #f59e0b 85%, #ef4444 100%);
+    cursor: pointer;
+  }
+  .qs-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 50%;
+    background: #fff; border: 3px solid #0ea5e9; box-shadow: 0 0 12px rgba(56,189,248,0.7); cursor: pointer;
+  }
+  .qs-ticks { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 8px; }
+  @media (max-width: 720px) { .qs-ticks { grid-template-columns: repeat(3, 1fr); } }
+  .qs-tick {
+    padding: 6px 6px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-elev);
+    text-align: center; cursor: pointer; font-size: 12px; color: var(--text-dim); transition: all 0.15s;
+  }
+  .qs-tick:hover { border-color: var(--accent); color: var(--text); }
+  .qs-tick.active { border-color: var(--accent); background: rgba(56,189,248,0.14); color: #fff; font-weight: 700; }
+  .qs-info {
+    display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; align-items: center;
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 9px; padding: 12px 14px;
+  }
+  @media (max-width: 860px) { .qs-info { grid-template-columns: 1fr; } }
+  .qs-stats { display: flex; flex-wrap: wrap; gap: 8px; }
+  .qs-stat-pill {
+    background: var(--bg-input); border: 1px solid var(--border); border-radius: 7px; padding: 5px 10px;
+    font-size: 12px; font-family: var(--mono);
+  }
+  .qs-stat-pill b { color: var(--accent); }
+
   /* Presets */
   .preset-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
   @media (max-width: 1080px) { .preset-grid { grid-template-columns: repeat(2, 1fr); } }
@@ -327,6 +359,39 @@
         <div class="metric-label">引擎进程 / 运行时长</div>
         <div class="metric-val" id="mPid" style="font-size:15px;">PID --</div>
         <div class="metric-sub" id="mUptime">Uptime 0s · Slots --</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quality <-> Speed Ablation Slider -->
+  <section class="card" style="border-color: rgba(56, 189, 248, 0.4);">
+    <div class="card-head">
+      <div class="card-title">质量 ↔ 速度 6 档无级拉条 <span class="tag tag-ok">基于 5 维 100 分实测消融</span></div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <span class="hint">左：精致缓慢（100% 原版无损） ↔ 右：潦草极速（破百草图）</span>
+        <button class="btn-primary btn-sm" onclick="applySelectedTierAndRestart()">应用当前档位并重启</button>
+      </div>
+    </div>
+    <div class="qs-wrap">
+      <div class="qs-track-wrap">
+        <input type="range" id="qsSlider" class="qs-slider" min="0" max="5" step="1" value="3" oninput="selectTier(Number(this.value), true)">
+        <div id="qsTicks" class="qs-ticks"></div>
+      </div>
+      <div class="qs-info">
+        <div style="display:flex; flex-direction:column; gap:5px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong id="qsTitle" style="font-size:15px;">档位 3 · 黄金甜点</strong>
+            <span id="qsBadge" class="tag">--</span>
+          </div>
+          <div id="qsDesc" class="hint" style="color:var(--text-dim);">--</div>
+          <div id="qsBreakdown" style="font-size:12px; font-family:var(--mono); color:#93c5fd;">--</div>
+        </div>
+        <div class="qs-stats">
+          <div class="qs-stat-pill">实测均速: <b id="qsAvg">--</b></div>
+          <div class="qs-stat-pill">峰值: <b id="qsPeak">--</b></div>
+          <div class="qs-stat-pill">相对原版提速: <b id="qsSpeedup">--</b></div>
+          <div class="qs-stat-pill">能力保留率: <b id="qsRet">--</b></div>
+        </div>
       </div>
     </div>
   </section>
@@ -715,6 +780,78 @@ function populateSelect(selectEl, items, currentVal) {
     selectEl.appendChild(opt);
   }
   selectEl.value = currentVal ?? '';
+}
+
+let CURRENT_TIER = 3;
+
+function detectTierFromConfig(cfg, tiers) {
+  if (!tiers || !tiers.length || !cfg?.engine_cfg) return 3;
+  const ec = cfg.engine_cfg;
+  for (const t of tiers) {
+    const tc = t.engine_cfg;
+    if (
+      (ec.router || '__restore__') === (tc.router || '__restore__') &&
+      Number(ec.route_prior || 0) === Number(tc.route_prior || 0) &&
+      Number(ec.route_tail_skip || 0) === Number(tc.route_tail_skip || 0) &&
+      Math.abs(Number(ec.relaxed_drafting || 0) - Number(tc.relaxed_drafting || 0)) < 0.02
+    ) {
+      return t.tier;
+    }
+  }
+  return 3;
+}
+
+function renderTierSlider(tiers, activeTier) {
+  if (!tiers || !tiers.length) return;
+  const box = el('qsTicks');
+  box.innerHTML = '';
+  for (const t of tiers) {
+    const div = document.createElement('div');
+    div.className = 'qs-tick' + (t.tier === activeTier ? ' active' : '');
+    div.onclick = () => selectTier(t.tier, true);
+    div.innerHTML = `<div>${t.tier} · ${escHtml(t.short)}</div><div style="font-size:11px; opacity:0.8; font-family:var(--mono);">${escHtml(t.avg_tps)}</div>`;
+    box.appendChild(div);
+  }
+  updateTierCard(tiers, activeTier);
+}
+
+function updateTierCard(tiers, tierIdx) {
+  const t = tiers.find(x => x.tier === tierIdx) || tiers[0];
+  if (!t) return;
+  CURRENT_TIER = t.tier;
+  el('qsSlider').value = String(t.tier);
+  el('qsTitle').textContent = t.name;
+  el('qsBadge').textContent = t.badge;
+  el('qsDesc').textContent = t.desc;
+  el('qsBreakdown').textContent = '实测分项：' + t.breakdown;
+  el('qsAvg').textContent = t.avg_tps;
+  el('qsPeak').textContent = t.peak_tps;
+  el('qsSpeedup').textContent = t.speedup;
+  el('qsRet').textContent = t.retention;
+  document.querySelectorAll('#qsTicks .qs-tick').forEach((node, idx) => {
+    node.classList.toggle('active', idx === t.tier);
+  });
+}
+
+function selectTier(tierIdx, fillForm = false) {
+  if (!STATE || !STATE.tiers) return;
+  const t = STATE.tiers.find(x => x.tier === tierIdx);
+  if (!t) return;
+  updateTierCard(STATE.tiers, tierIdx);
+  if (fillForm) {
+    STATE.config.active_preset = t.id;
+    Object.assign(STATE.config.engine_cfg, t.engine_cfg);
+    fillFormFromConfig(STATE.config);
+    FORM_DIRTY = true;
+    updatePatchBadge();
+    toast(`已选中 ${t.name}（点击「应用当前档位并重启」即可生效）`);
+  }
+}
+
+async function applySelectedTierAndRestart() {
+  if (!STATE || !STATE.tiers) return;
+  selectTier(CURRENT_TIER, true);
+  await engineAction('restart');
 }
 
 function renderPresets(presets, activeId) {
@@ -1263,6 +1400,7 @@ async function loadInitialState() {
     STATE = await api('/api/state');
     LAST_LOG_SEQ = STATE.log_seq || 0;
     renderPresets(STATE.presets, STATE.config.active_preset);
+    renderTierSlider(STATE.tiers || [], detectTierFromConfig(STATE.config, STATE.tiers || []));
     fillFormFromConfig(STATE.config);
     renderKeys(STATE.keys || []);
     renderEngineAndTelemetry(STATE.engine, STATE.telemetry);
