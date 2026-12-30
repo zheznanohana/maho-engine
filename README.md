@@ -7,7 +7,7 @@
 
 > **Maho Engine（魔法引擎）— Running a 35B MoE LLM (`Qwen4-35B-A3B`) on a 6 GB RTX 3060 Laptop GPU at 71.6 avg / 104.3 peak tok/s** via Hardware-Aware ReMoE Router Distillation, D+C Shared-Expert LoRA, Bilingual NVFP4 `DFlash 2` Speculative Distillation, Exact-Slot Latency Profiling, 8-Core AVX-512 `HIGH_PRIORITY` Scheduling, a **6-Tier Quality↔Speed Slider**, Auto-Optimize with Rollback, Gate-28 Quality Suite, and a Zero-Dependency Local API Control Panel (ready for `pi`, `dsh`, and any OpenAI/Anthropic client).
 
-[中文完整消融与技术报告 (REPORT_ZH.md)](REPORT_ZH.md) · [6-Tier 100-Pt Ablation Report (ABLATION_REPORT.md)](ABLATION_REPORT.md) · [Colab L4 Distillation Guide (colab/README.md)](colab/README.md) · [Download Trained Weights (Releases)](https://github.com/zheznanohana/qwen4-35b-6gb-turbo/releases/tag/v1.0.0)
+[中文完整消融与技术报告 (REPORT_ZH.md)](REPORT_ZH.md) · [6-Tier 100-Pt Ablation Report (ABLATION_REPORT.md)](ABLATION_REPORT.md) · [Colab L4 Distillation Guide (colab/README.md)](colab/README.md) · [Download Trained Weights (Releases)](https://github.com/zheznanohana/maho-engine/releases/tag/v1.0.0)
 
 ---
 
@@ -58,7 +58,7 @@ Every single benchmark below is **automatically audited for n-gram repetition, v
 ### 1. Prerequisites
 - [Basalt-Ampere](https://github.com/jemo19/basalt) (Windows x64) + [`Qwen4-35B-A3B-STQ-2.000bpw-6GB-8GB.basalt`](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt)
 - Python 3.10+ (standard library only for the Panel & hot-patchers; `numpy` for `.prof`/router blending)
-- Download trained patches (`remoe_blend_a25.safetensors`, `remoe_v3_blend_a20.safetensors`, `remoe_v3_dc_rp_lora.safetensors`, `dflash2_zh_v3.tar`) from [**Releases v1.0.0**](https://github.com/zheznanohana/qwen4-35b-6gb-turbo/releases/tag/v1.0.0) into `profiles/`.
+- Download trained patches (`remoe_blend_a25.safetensors`, `remoe_v3_blend_a20.safetensors`, `remoe_v3_dc_rp_lora.safetensors`, `dflash2_zh_v3.tar`) from [**Releases v1.0.0**](https://github.com/zheznanohana/maho-engine/releases/tag/v1.0.0) into `profiles/`.
 
 ### 2. Optional: Hot-Patch Stage 3B Chinese+Code `DFlash 2` (100% Lossless, 2 seconds, reversible)
 ```bash
