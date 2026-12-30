@@ -494,13 +494,23 @@
               <span class="slider"></span>
             </label>
           </div>
-          <div class="switch-row" style="grid-column: 1 / -1; border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.06);">
+          <div class="switch-row" style="border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.06);">
             <div class="sw-info">
-              <span class="sw-title" style="color: #86efac;">纯净模式：干掉全部系统提示词与工具定义 (strip_system_prompt · 立即生效)</span>
-              <span class="sw-sub">自动剥离 dsh / pi / 第三方客户端注入的 system/developer 提示词与 tools 定义，首字延迟直降到 0.2s！</span>
+              <span class="sw-title" style="color: #86efac;">纯净模式：剥离系统提示词 (strip_system_prompt · 立即生效)</span>
+              <span class="sw-sub">干掉客户端注入的 system/developer 提示词，保留轻量工具（如 web_search/web_fetch）</span>
             </div>
             <label class="switch">
               <input type="checkbox" id="f_strip_system_prompt" onchange="togglePureMode(this.checked)">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="switch-row">
+            <div class="sw-info">
+              <span class="sw-title">同时剥离工具定义 (strip_tools · 立即生效)</span>
+              <span class="sw-sub">关闭则允许 pi 的联网搜索/抓取工具通过；开启则彻底禁止工具调用</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="f_strip_tools" onchange="toggleStripTools(this.checked)">
               <span class="slider"></span>
             </label>
           </div>
@@ -810,6 +820,7 @@ function fillFormFromConfig(cfg) {
   el('chatThinking').checked = !inj.force_disable_thinking;
   el('f_rewrite_model_alias').checked = inj.rewrite_model_alias !== false;
   el('f_strip_system_prompt').checked = !!inj.strip_system_prompt;
+  el('f_strip_tools').checked = !!inj.strip_tools;
 
   el('f_gw_host').value = gw.host ?? '127.0.0.1';
   el('f_gw_port').value = gw.port ?? 8000;
@@ -849,6 +860,7 @@ function collectConfigPayload() {
       force_disable_thinking: !el('f_enable_thinking').checked,
       rewrite_model_alias: el('f_rewrite_model_alias').checked,
       strip_system_prompt: el('f_strip_system_prompt').checked,
+      strip_tools: el('f_strip_tools').checked,
     },
     gateway: {
       host: el('f_gw_host').value,
@@ -962,9 +974,8 @@ function updateConnectionCard() {
   let code = '';
   if (CURRENT_SNIPPET === 'pi') {
     code =
-`# 推荐：直接双击 E:\\newmodel\\Start-Pi-Pure.cmd（进界面后按 Shift+Tab 随时开关 CoT 思考模式）
-# 或在任意终端直接运行（跳过 CLIProxyAPI，零系统提示词 + 零工具）：
-& "C:\\nvm4w\\nodejs\\pi.cmd" --offline --provider local-qwen4 --model ${model} --no-tools --no-skills --no-context-files --no-extensions --no-prompt-templates`;
+`# 推荐：直接双击 E:\\newmodel\\Start-Pi-Pure.cmd（零系统提示词 + 联网搜索/抓取 + /thinking 或 Shift+Tab 调思考强度）
+& "C:\\nvm4w\\nodejs\\pi.cmd" --offline --provider local-qwen4 --model ${model} --no-builtin-tools --no-skills --no-context-files --no-extensions --no-prompt-templates -e "E:\\newmodel\\pi-extensions\\web-tools.ts"`;
   } else if (CURRENT_SNIPPET === 'ps') {
     code =
 `$env:OPENAI_BASE_URL="${baseUrl}"
@@ -1070,9 +1081,19 @@ async function togglePureMode(enabled) {
   try {
     await api('/api/config', { method: 'POST', body: JSON.stringify({ injection: { strip_system_prompt: enabled } }) });
     if (STATE?.config?.injection) STATE.config.injection.strip_system_prompt = enabled;
-    toast(enabled ? '已开启纯净模式：所有客户端的系统提示词与工具定义将被自动剥离' : '已关闭纯净模式：透传客户端原始系统提示词');
+    toast(enabled ? '已开启纯净模式：剥离系统提示词（保留联网工具）' : '已关闭纯净模式：透传客户端原始系统提示词');
   } catch (e) {
     toast('切换纯净模式失败: ' + e.message);
+  }
+}
+
+async function toggleStripTools(enabled) {
+  try {
+    await api('/api/config', { method: 'POST', body: JSON.stringify({ injection: { strip_tools: enabled } }) });
+    if (STATE?.config?.injection) STATE.config.injection.strip_tools = enabled;
+    toast(enabled ? '已开启工具剥离：彻底屏蔽工具定义' : '已允许工具定义透传（web_search / web_fetch 可用）');
+  } catch (e) {
+    toast('切换工具剥离失败: ' + e.message);
   }
 }
 

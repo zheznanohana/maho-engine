@@ -176,6 +176,8 @@ PRESETS: dict[str, dict[str, Any]] = {
             "pool_workers": 7,
             "max_context": 131072,
             "kv": "nvfp4",
+            "presence_penalty": 0.6,
+            "repetition_penalty": 1.06,
             "adapt_every": "1",
             "adapt_swaps": "32",
         },
@@ -241,6 +243,7 @@ def default_config() -> dict[str, Any]:
             "default_temperature": 0.6,
             "rewrite_model_alias": True,
             "strip_system_prompt": True,
+            "strip_tools": False,
         },
         "active_preset": "voltron_turbo",
         "last_applied_router": None,
@@ -333,6 +336,8 @@ class ConfigStore:
                     self.data["injection"]["rewrite_model_alias"] = bool(inj["rewrite_model_alias"])
                 if "strip_system_prompt" in inj:
                     self.data["injection"]["strip_system_prompt"] = bool(inj["strip_system_prompt"])
+                if "strip_tools" in inj:
+                    self.data["injection"]["strip_tools"] = bool(inj["strip_tools"])
                 if "default_temperature" in inj:
                     val = inj["default_temperature"]
                     if val is None or val == "":
@@ -361,6 +366,10 @@ class ConfigStore:
                     ec["route_tail_skip"] = max(0, min(4, int(src["route_tail_skip"])))
                 if "relaxed_drafting" in src:
                     ec["relaxed_drafting"] = round(max(0.0, min(0.8, float(src["relaxed_drafting"]))), 2)
+                if "presence_penalty" in src:
+                    ec["presence_penalty"] = round(max(0.0, min(2.0, float(src["presence_penalty"]))), 2)
+                if "repetition_penalty" in src:
+                    ec["repetition_penalty"] = round(max(1.0, min(1.5, float(src["repetition_penalty"]))), 2)
                 if "expert_cache" in src:
                     v = str(src["expert_cache"]).strip().lower()
                     if v in ("", "auto"):
@@ -617,6 +626,23 @@ def build_basalt_argv(config: dict[str, Any]) -> list[str]:
 
     if ec.get("lora"):
         args += ["--lora", str((ROOT_DIR / ec["lora"]).resolve())]
+
+    # Anti-repetition sampling defaults & CoT loop breakers (Qwen4 CoT safe)
+    pres_p = float(ec.get("presence_penalty", 0.6))
+    rep_p = float(ec.get("repetition_penalty", 1.06))
+    args += [
+        "--temperature", "0.6",
+        "--thinking-temperature", "0.6",
+        "--top-p", "0.95",
+        "--top-k", "20",
+        "--penalty-last-n", "256",
+        "--thinking-loop-tokens", "24",
+        "--thinking-max-codeblocks", "6",
+    ]
+    if pres_p > 0:
+        args += ["--presence-penalty", str(pres_p), "--frequency-penalty", "0.15"]
+    if rep_p > 1.0:
+        args += ["--repetition-penalty", str(rep_p)]
 
     args += ["--profile", "--wait-stats", "--decode-timing"]
     return args
@@ -1056,52 +1082,59 @@ def apply_request_injection(
     changed = False
     stripped_notes: list[str] = []
 
-    if inj.get("strip_system_prompt", False):
+    strip_sys = bool(inj.get("strip_system_prompt", False))
+    strip_tls = bool(inj.get("strip_tools", False))
+    if strip_sys or strip_tls:
         if path.startswith("/v1/chat/completions"):
-            msgs = obj.get("messages")
-            if isinstance(msgs, list):
-                kept = [m for m in msgs if not (isinstance(m, dict) and m.get("role") in ("system", "developer"))]
-                removed_sys = len(msgs) - len(kept)
-                if removed_sys > 0 and kept:
-                    obj["messages"] = kept
-                    changed = True
-                    stripped_notes.append(f"{removed_sys} system msg")
-            for tk in ("tools", "tool_choice", "functions", "function_call", "parallel_tool_calls"):
-                if tk in obj:
-                    val = obj.pop(tk)
-                    changed = True
-                    if tk in ("tools", "functions") and isinstance(val, list) and val:
-                        stripped_notes.append(f"{len(val)} {tk}")
+            if strip_sys:
+                msgs = obj.get("messages")
+                if isinstance(msgs, list):
+                    kept = [m for m in msgs if not (isinstance(m, dict) and m.get("role") in ("system", "developer"))]
+                    removed_sys = len(msgs) - len(kept)
+                    if removed_sys > 0 and kept:
+                        obj["messages"] = kept
+                        changed = True
+                        stripped_notes.append(f"{removed_sys} system msg")
+            if strip_tls:
+                for tk in ("tools", "tool_choice", "functions", "function_call", "parallel_tool_calls"):
+                    if tk in obj:
+                        val = obj.pop(tk)
+                        changed = True
+                        if tk in ("tools", "functions") and isinstance(val, list) and val:
+                            stripped_notes.append(f"{len(val)} {tk}")
         elif path.startswith("/v1/messages"):
-            if "system" in obj:
+            if strip_sys and "system" in obj:
                 obj.pop("system", None)
                 changed = True
                 stripped_notes.append("anthropic system")
-            for tk in ("tools", "tool_choice"):
-                if tk in obj:
-                    val = obj.pop(tk)
-                    changed = True
-                    if tk == "tools" and isinstance(val, list) and val:
-                        stripped_notes.append(f"{len(val)} tools")
+            if strip_tls:
+                for tk in ("tools", "tool_choice"):
+                    if tk in obj:
+                        val = obj.pop(tk)
+                        changed = True
+                        if tk == "tools" and isinstance(val, list) and val:
+                            stripped_notes.append(f"{len(val)} tools")
         elif path.startswith("/v1/responses"):
-            if "instructions" in obj:
-                obj.pop("instructions", None)
-                changed = True
-                stripped_notes.append("instructions")
-            inp = obj.get("input")
-            if isinstance(inp, list):
-                kept = [m for m in inp if not (isinstance(m, dict) and m.get("role") in ("system", "developer"))]
-                removed_sys = len(inp) - len(kept)
-                if removed_sys > 0 and kept:
-                    obj["input"] = kept
+            if strip_sys:
+                if "instructions" in obj:
+                    obj.pop("instructions", None)
                     changed = True
-                    stripped_notes.append(f"{removed_sys} system input")
-            for tk in ("tools", "tool_choice", "parallel_tool_calls"):
-                if tk in obj:
-                    val = obj.pop(tk)
-                    changed = True
-                    if tk == "tools" and isinstance(val, list) and val:
-                        stripped_notes.append(f"{len(val)} tools")
+                    stripped_notes.append("instructions")
+                inp = obj.get("input")
+                if isinstance(inp, list):
+                    kept = [m for m in inp if not (isinstance(m, dict) and m.get("role") in ("system", "developer"))]
+                    removed_sys = len(inp) - len(kept)
+                    if removed_sys > 0 and kept:
+                        obj["input"] = kept
+                        changed = True
+                        stripped_notes.append(f"{removed_sys} system input")
+            if strip_tls:
+                for tk in ("tools", "tool_choice", "parallel_tool_calls"):
+                    if tk in obj:
+                        val = obj.pop(tk)
+                        changed = True
+                        if tk == "tools" and isinstance(val, list) and val:
+                            stripped_notes.append(f"{len(val)} tools")
 
     alias = inj.get("model_alias") or "Qwen4-35B-A3B"
     if inj.get("rewrite_model_alias", True):
