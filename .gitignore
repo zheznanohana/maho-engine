@@ -1,0 +1,19 @@
+# Large weights & binaries (distributed via GitHub Releases / Hugging Face)
+*.basalt
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.tar
+*.zip
+*.exe
+*.dll
+
+# Local runtime state & secrets
+panel/config.json
+logs/
+__pycache__/
+*.pyc
+.venv/
+*.part
+*.state.json

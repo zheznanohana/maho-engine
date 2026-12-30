@@ -1,0 +1,31 @@
+{
+  "host": "127.0.0.1",
+  "port": 8000,
+  "engine_port": 18080,
+  "require_api_key": true,
+  "api_keys": [],
+  "model_alias": "Qwen4-35B-A3B",
+  "force_disable_thinking": true,
+  "default_temperature": 0.6,
+  "engine": {
+    "router": "profiles/remoe/remoe_blend_a25.safetensors",
+    "lora": "profiles/remoe_v3/lora_s100/adapter_model.safetensors",
+    "placement": "profiles/remoe_v3/remoe_v3_all_1240.prof",
+    "draft_vocab": "profiles/draft_vocab_zh_en_16k.bin",
+    "drafter": "dflash2",
+    "spec": 8,
+    "route_prior": 7.5,
+    "route_tail_skip": 2,
+    "relaxed_drafting": 0.45,
+    "expert_cache": "1380",
+    "vram_reserve_mib": 384,
+    "ram_reserve_mib": 1536,
+    "resident_budget_gib": 1,
+    "pool_workers": 7,
+    "max_context": 4096,
+    "kv": "int8",
+    "adapt_every": 1,
+    "adapt_swaps": 32,
+    "ple_row_cache": 32768
+  }
+}
