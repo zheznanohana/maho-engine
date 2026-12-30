@@ -240,6 +240,7 @@ def default_config() -> dict[str, Any]:
             "force_disable_thinking": True,
             "default_temperature": 0.6,
             "rewrite_model_alias": True,
+            "strip_system_prompt": True,
         },
         "active_preset": "voltron_turbo",
         "last_applied_router": None,
@@ -330,6 +331,8 @@ class ConfigStore:
                     self.data["injection"]["force_disable_thinking"] = bool(inj["force_disable_thinking"])
                 if "rewrite_model_alias" in inj:
                     self.data["injection"]["rewrite_model_alias"] = bool(inj["rewrite_model_alias"])
+                if "strip_system_prompt" in inj:
+                    self.data["injection"]["strip_system_prompt"] = bool(inj["strip_system_prompt"])
                 if "default_temperature" in inj:
                     val = inj["default_temperature"]
                     if val is None or val == "":
@@ -1037,7 +1040,9 @@ class EngineManager:
                 self.live_metrics["accept_pct"] = round(100.0 * int(mm.group(1)) / int(mm.group(2)), 1)
 
 
-def apply_request_injection(path: str, raw_body: bytes, config: dict[str, Any]) -> bytes:
+def apply_request_injection(
+    path: str, raw_body: bytes, config: dict[str, Any], logs: LogBuffer | None = None
+) -> bytes:
     if not raw_body:
         return raw_body
     inj = config["injection"]
@@ -1049,6 +1054,55 @@ def apply_request_injection(path: str, raw_body: bytes, config: dict[str, Any]) 
         return raw_body
 
     changed = False
+    stripped_notes: list[str] = []
+
+    if inj.get("strip_system_prompt", False):
+        if path.startswith("/v1/chat/completions"):
+            msgs = obj.get("messages")
+            if isinstance(msgs, list):
+                kept = [m for m in msgs if not (isinstance(m, dict) and m.get("role") in ("system", "developer"))]
+                removed_sys = len(msgs) - len(kept)
+                if removed_sys > 0 and kept:
+                    obj["messages"] = kept
+                    changed = True
+                    stripped_notes.append(f"{removed_sys} system msg")
+            for tk in ("tools", "tool_choice", "functions", "function_call", "parallel_tool_calls"):
+                if tk in obj:
+                    val = obj.pop(tk)
+                    changed = True
+                    if tk in ("tools", "functions") and isinstance(val, list) and val:
+                        stripped_notes.append(f"{len(val)} {tk}")
+        elif path.startswith("/v1/messages"):
+            if "system" in obj:
+                obj.pop("system", None)
+                changed = True
+                stripped_notes.append("anthropic system")
+            for tk in ("tools", "tool_choice"):
+                if tk in obj:
+                    val = obj.pop(tk)
+                    changed = True
+                    if tk == "tools" and isinstance(val, list) and val:
+                        stripped_notes.append(f"{len(val)} tools")
+        elif path.startswith("/v1/responses"):
+            if "instructions" in obj:
+                obj.pop("instructions", None)
+                changed = True
+                stripped_notes.append("instructions")
+            inp = obj.get("input")
+            if isinstance(inp, list):
+                kept = [m for m in inp if not (isinstance(m, dict) and m.get("role") in ("system", "developer"))]
+                removed_sys = len(inp) - len(kept)
+                if removed_sys > 0 and kept:
+                    obj["input"] = kept
+                    changed = True
+                    stripped_notes.append(f"{removed_sys} system input")
+            for tk in ("tools", "tool_choice", "parallel_tool_calls"):
+                if tk in obj:
+                    val = obj.pop(tk)
+                    changed = True
+                    if tk == "tools" and isinstance(val, list) and val:
+                        stripped_notes.append(f"{len(val)} tools")
+
     alias = inj.get("model_alias") or "Qwen4-35B-A3B"
     if inj.get("rewrite_model_alias", True):
         if obj.get("model") != alias:
@@ -1063,13 +1117,19 @@ def apply_request_injection(path: str, raw_body: bytes, config: dict[str, Any]) 
         obj["temperature"] = float(default_temp)
         changed = True
 
-    if inj.get("force_disable_thinking", True) and path.startswith("/v1/chat/completions"):
+    has_explicit_thinking = (
+        ("reasoning_effort" in obj and obj["reasoning_effort"] is not None)
+        or ("thinking" in obj and obj["thinking"] is not None)
+        or (isinstance(obj.get("chat_template_kwargs"), dict) and "enable_thinking" in obj["chat_template_kwargs"])
+    )
+    if path.startswith("/v1/chat/completions") and not has_explicit_thinking:
+        want_thinking = not bool(inj.get("force_disable_thinking", True))
         ctk = obj.get("chat_template_kwargs")
         if ctk is None:
-            obj["chat_template_kwargs"] = {"enable_thinking": False}
+            obj["chat_template_kwargs"] = {"enable_thinking": want_thinking}
             changed = True
-        elif isinstance(ctk, dict) and "enable_thinking" not in ctk:
-            ctk["enable_thinking"] = False
+        elif isinstance(ctk, dict):
+            ctk["enable_thinking"] = want_thinking
             changed = True
 
     # Safeguard for agent clients (like dsh) that miscompute max_tokens = max(1, client_ctx - prompt_tokens)
@@ -1081,7 +1141,10 @@ def apply_request_injection(path: str, raw_body: bytes, config: dict[str, Any]) 
 
     if not changed:
         return raw_body
-    return json.dumps(obj, ensure_ascii=False).encode("utf-8")
+    out_bytes = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+    if stripped_notes and logs is not None:
+        logs.add("proxy", f"Pure Mode stripped {', '.join(stripped_notes)} ({len(raw_body)}B -> {len(out_bytes)}B)")
+    return out_bytes
 
 
 class PanelHTTPServer(ThreadingHTTPServer):
@@ -1473,7 +1536,7 @@ class PanelHandler(BaseHTTPRequestHandler):
         gw = cfg["gateway"]
         raw_body = self._read_body()
         if method == "POST":
-            raw_body = apply_request_injection(target_path, raw_body, cfg)
+            raw_body = apply_request_injection(target_path, raw_body, cfg, logs=self.server.logs)
 
         fwd_headers: dict[str, str] = {}
         for k, v in self.headers.items():

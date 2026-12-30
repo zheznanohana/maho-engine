@@ -476,11 +476,11 @@
           </div>
           <div class="switch-row">
             <div class="sw-info">
-              <span class="sw-title">默认关闭思考模式 (disable_thinking)</span>
-              <span class="sw-sub">客户端未指定时注入 chat_template_kwargs.enable_thinking=false</span>
+              <span class="sw-title">默认开启思考模式 / CoT (立即生效)</span>
+              <span class="sw-sub">客户端未指定时开启 CoT 推理；pi 内随时可按 Shift+Tab 单独开关</span>
             </div>
             <label class="switch">
-              <input type="checkbox" id="f_force_disable_thinking" onchange="onParamInput()">
+              <input type="checkbox" id="f_enable_thinking" onchange="toggleThinkingDefault(this.checked)">
               <span class="slider"></span>
             </label>
           </div>
@@ -491,6 +491,16 @@
             </div>
             <label class="switch">
               <input type="checkbox" id="f_rewrite_model_alias" onchange="onParamInput()">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="switch-row" style="grid-column: 1 / -1; border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.06);">
+            <div class="sw-info">
+              <span class="sw-title" style="color: #86efac;">纯净模式：干掉全部系统提示词与工具定义 (strip_system_prompt · 立即生效)</span>
+              <span class="sw-sub">自动剥离 dsh / pi / 第三方客户端注入的 system/developer 提示词与 tools 定义，首字延迟直降到 0.2s！</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="f_strip_system_prompt" onchange="togglePureMode(this.checked)">
               <span class="slider"></span>
             </label>
           </div>
@@ -557,7 +567,8 @@
         </div>
 
         <div class="code-tabs">
-          <button class="tab-btn active" onclick="switchSnippet('ps', this)">PowerShell / dsh</button>
+          <button class="tab-btn active" onclick="switchSnippet('pi', this)">pi 纯净直连</button>
+          <button class="tab-btn" onclick="switchSnippet('ps', this)">PowerShell / dsh</button>
           <button class="tab-btn" onclick="switchSnippet('bash', this)">Bash / Env</button>
           <button class="tab-btn" onclick="switchSnippet('curl', this)">curl 流式测试</button>
         </div>
@@ -599,10 +610,13 @@
         <textarea id="chatPrompt" rows="3" placeholder="输入测试提示词，将携带当前 API Key 通过 /v1/chat/completions 实时流式请求..."></textarea>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <label style="font-size:12px; color:var(--text-dim);">max_tokens
-            <input type="number" id="chatMaxTok" value="256" min="16" max="4096" style="width:76px; margin-left:4px;">
+            <input type="number" id="chatMaxTok" value="1024" min="16" max="8192" style="width:76px; margin-left:4px;">
           </label>
           <label style="font-size:12px; color:var(--text-dim);">temp
             <input type="number" id="chatTemp" value="0.6" min="0" max="2" step="0.1" style="width:64px; margin-left:4px;">
+          </label>
+          <label style="font-size:12px; color:#86efac; display:flex; align-items:center; gap:4px; cursor:pointer; user-select:none;">
+            <input type="checkbox" id="chatThinking" checked> 思考模式 (CoT)
           </label>
           <div style="flex:1;"></div>
           <button id="btnSendChat" class="btn-primary" onclick="sendChat()">发送测速</button>
@@ -627,7 +641,7 @@ const el = id => document.getElementById(id);
 
 let STATE = null;
 let LAST_LOG_SEQ = 0;
-let CURRENT_SNIPPET = 'ps';
+let CURRENT_SNIPPET = 'pi';
 let FORM_DIRTY = false;
 let CHAT_ABORT = null;
 let REVEALED_KEYS = new Set();
@@ -792,8 +806,10 @@ function fillFormFromConfig(cfg) {
 
   el('f_model_alias').value = inj.model_alias ?? 'Qwen4-35B-A3B';
   el('f_default_temperature').value = inj.default_temperature ?? 0.6;
-  el('f_force_disable_thinking').checked = !!inj.force_disable_thinking;
+  el('f_enable_thinking').checked = !inj.force_disable_thinking;
+  el('chatThinking').checked = !inj.force_disable_thinking;
   el('f_rewrite_model_alias').checked = inj.rewrite_model_alias !== false;
+  el('f_strip_system_prompt').checked = !!inj.strip_system_prompt;
 
   el('f_gw_host').value = gw.host ?? '127.0.0.1';
   el('f_gw_port').value = gw.port ?? 8000;
@@ -830,8 +846,9 @@ function collectConfigPayload() {
     injection: {
       model_alias: el('f_model_alias').value.trim() || 'Qwen4-35B-A3B',
       default_temperature: el('f_default_temperature').value === '' ? null : Number(el('f_default_temperature').value),
-      force_disable_thinking: el('f_force_disable_thinking').checked,
+      force_disable_thinking: !el('f_enable_thinking').checked,
       rewrite_model_alias: el('f_rewrite_model_alias').checked,
+      strip_system_prompt: el('f_strip_system_prompt').checked,
     },
     gateway: {
       host: el('f_gw_host').value,
@@ -943,7 +960,12 @@ function updateConnectionCard() {
   el('connKey').textContent = key;
 
   let code = '';
-  if (CURRENT_SNIPPET === 'ps') {
+  if (CURRENT_SNIPPET === 'pi') {
+    code =
+`# 推荐：直接双击 E:\\newmodel\\Start-Pi-Pure.cmd（进界面后按 Shift+Tab 随时开关 CoT 思考模式）
+# 或在任意终端直接运行（跳过 CLIProxyAPI，零系统提示词 + 零工具）：
+& "C:\\nvm4w\\nodejs\\pi.cmd" --offline --provider local-qwen4 --model ${model} --no-tools --no-skills --no-context-files --no-extensions --no-prompt-templates`;
+  } else if (CURRENT_SNIPPET === 'ps') {
     code =
 `$env:OPENAI_BASE_URL="${baseUrl}"
 $env:OPENAI_API_KEY="${key}"
@@ -1033,6 +1055,27 @@ async function revokeKey(id, name) {
   }
 }
 
+async function toggleThinkingDefault(enabled) {
+  try {
+    await api('/api/config', { method: 'POST', body: JSON.stringify({ injection: { force_disable_thinking: !enabled } }) });
+    if (STATE?.config?.injection) STATE.config.injection.force_disable_thinking = !enabled;
+    el('chatThinking').checked = enabled;
+    toast(enabled ? '默认思考模式 (CoT) 已开启（无需重启引擎）' : '默认思考模式 (CoT) 已关闭（客户端仍可单独开启）');
+  } catch (e) {
+    toast('切换思考模式失败: ' + e.message);
+  }
+}
+
+async function togglePureMode(enabled) {
+  try {
+    await api('/api/config', { method: 'POST', body: JSON.stringify({ injection: { strip_system_prompt: enabled } }) });
+    if (STATE?.config?.injection) STATE.config.injection.strip_system_prompt = enabled;
+    toast(enabled ? '已开启纯净模式：所有客户端的系统提示词与工具定义将被自动剥离' : '已关闭纯净模式：透传客户端原始系统提示词');
+  } catch (e) {
+    toast('切换纯净模式失败: ' + e.message);
+  }
+}
+
 async function toggleRequireKey(enabled) {
   try {
     await api('/api/keys/toggle', { method: 'POST', body: JSON.stringify({ require_api_key: enabled }) });
@@ -1092,7 +1135,9 @@ async function sendChat() {
   let chunks = 0;
   let completionTok = 0;
   let timingTps = null;
-  let fullText = '';
+  let reasoningText = '';
+  let answerText = '';
+  const wantThinking = !!el('chatThinking')?.checked;
 
   const headers = { 'Content-Type': 'application/json' };
   const key = activeApiKey();
@@ -1106,8 +1151,10 @@ async function sendChat() {
       body: JSON.stringify({
         model: el('f_model_alias').value.trim() || 'Qwen4-35B-A3B',
         messages: [{ role: 'user', content: prompt }],
-        max_tokens: Number(el('chatMaxTok').value) || 256,
+        max_tokens: Number(el('chatMaxTok').value) || 1024,
         temperature: Number(el('chatTemp').value),
+        chat_template_kwargs: { enable_thinking: wantThinking },
+        reasoning_effort: wantThinking ? 'medium' : 'none',
         stream: true,
         stream_options: { include_usage: true },
       }),
@@ -1135,15 +1182,26 @@ async function sendChat() {
           if (obj.timings?.predicted_per_second) timingTps = obj.timings.predicted_per_second;
           if (obj.timings?.predicted_n) completionTok = obj.timings.predicted_n;
           if (obj.usage?.completion_tokens) completionTok = obj.usage.completion_tokens;
-          const delta = obj.choices?.[0]?.delta?.content || '';
-          if (delta) {
+          const dObj = obj.choices?.[0]?.delta || {};
+          const rDelta = dObj.reasoning_content || dObj.reasoning || '';
+          const cDelta = dObj.content || '';
+          if (rDelta || cDelta) {
             if (tFirst === null) {
               tFirst = performance.now();
               el('statTtft').textContent = ((tFirst - t0) / 1000).toFixed(2) + 's';
             }
             chunks += 1;
-            fullText += delta;
-            out.textContent = fullText;
+            reasoningText += rDelta;
+            answerText += cDelta;
+            if (reasoningText) {
+              out.innerHTML =
+                `<div style="color:#94a3b8; border-left:2px solid #38bdf8; padding-left:10px; margin-bottom:10px; font-size:12px;">` +
+                `<div style="color:#38bdf8; font-weight:700; margin-bottom:4px;">思考过程 (CoT)</div>` +
+                `${escHtml(reasoningText)}</div>` +
+                `<div>${escHtml(answerText)}</div>`;
+            } else {
+              out.textContent = answerText;
+            }
             out.scrollTop = out.scrollHeight;
             const now = performance.now();
             const genSec = Math.max((now - tFirst) / 1000, 0.05);
