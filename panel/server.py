@@ -567,7 +567,7 @@ def build_basalt_argv(config: dict[str, Any]) -> list[str]:
         "--expert-cache",
         "auto" if int(ec.get("max_context", 4096)) > 8192 else str(ec.get("expert_cache") or "auto"),
         "--prefill",
-        "4096",
+        "1024",
         "--short-read",
         "8",
         "--checkpoint-pool-mib",
@@ -575,7 +575,7 @@ def build_basalt_argv(config: dict[str, Any]) -> list[str]:
         "--prompt-cache",
         "2",
         "--prefill-cpu-share",
-        "0.45",
+        "0.25",
     ]
 
     drafter = str(ec.get("drafter", "dflash2"))
