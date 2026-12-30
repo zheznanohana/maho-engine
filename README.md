@@ -2,13 +2,14 @@
 
 > **Running a 35B MoE LLM (`Qwen4-35B-A3B`) on a 6 GB RTX 3060 Laptop GPU at 55–104 tok/s** via Hardware-Aware ReMoE Router Distillation, Zero-Overhead D+C Shared-Expert LoRA, Bilingual `DFlash 2` Speculative Distillation, Exact-Slot Dynamic Profiling, 8-Core AVX-512 Scheduling, and a Zero-Dependency Local API Control Panel (ready for `dsh` & any OpenAI/Anthropic client).
 
-[中文完整消融与技术报告 (REPORT_ZH.md)](REPORT_ZH.md) · [Colab L4 Distillation Guide (colab/README.md)](colab/README.md) · [Download Trained Weights (Releases)](https://github.com/zheznanohana/qwen4-35b-6gb-turbo/releases/tag/v1.0.0)
+[中文完整消融与技术报告 (REPORT_ZH.md)](REPORT_ZH.md) · [6-Tier 100-Pt Ablation Report (ABLATION_REPORT.md)](ABLATION_REPORT.md) · [Colab L4 Distillation Guide (colab/README.md)](colab/README.md) · [Download Trained Weights (Releases)](https://github.com/zheznanohana/qwen4-35b-6gb-turbo/releases/tag/v1.0.0)
 
 ---
 
 ## Highlights & Real Measured Benchmarks (RTX 3060 Laptop 6 GB)
 
-**Test Rig:** RTX 3060 Laptop 6 GB (ReBAR 8192 MiB / PCIe Gen4×8) · Intel Core i7-11800H (8C/16T AVX-512F/VNNI) · 16 GB DDR4-3200 · WD Blue SN570 NVMe · Windows 11  
+**Test Rig:** RTX 3060 Laptop 6 GB (**ReBAR 8192 MiB** / PCIe Gen4×8 / **Ampere full BF16 Tensor Core unlocked** via [`nv-uefi-unlocker/ssdiag`](https://github.com/physicsdolphin/nv-uefi-unlocker/blob/main/tools/ssdiag/README.md) *wurawaza*) · Intel Core i7-11800H (8C/16T AVX-512F/VNNI) · 16 GB DDR4-3200 · WD Blue SN570 NVMe · Windows 11  
+> *Note: Unlocking Ampere's full BF16 Tensor Core throughput (`nv-uefi-unlocker` / `ssdiag`) + ReBAR is an important part of reproducing the exact prefill (`310–356 tok/s`) and peak decode numbers below.*
 **Base Pack:** [`Qwen4-35B-A3B-STQ-2.000bpw-6GB-8GB.basalt`](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) (22.80 GiB, 40 layers × 256 routed experts + 1 shared expert, top-8) on [Basalt-Ampere](https://github.com/jemo19/basalt)
 
 Every single benchmark below is **automatically audited for n-gram repetition, valid JSON, valid Python classes/functions, and exact math answers** — degenerate loops are explicitly disqualified!
@@ -38,9 +39,10 @@ Every single benchmark below is **automatically audited for n-gram repetition, v
 3. **Exact-Slot Latency-Weighted Profiling & 8-Core AVX-512 Scheduling**
    - Interleaved exact-1,240-slot `.prof` tables (`profiles/remoe_v3_*.prof`, including dedicated General / Coding / Chinese pools) prevent deep-layer slot starvation on 6 GB VRAM.
    - Verified `basalt.exe` ships native `stq pair avx512 tables`; bumping `--pool-workers` from `5 → 7` utilizes all 8 physical AVX-512 cores on i7-11800H (`code +11%`, `python +14%`).
-4. **Zero-Dependency Web Control Panel & OpenAI/Anthropic API Gateway (`panel/`)**
-   - Ready to plug directly into **`dsh`**, OpenAI SDK, Anthropic SDK, or any agent CLI on `http://127.0.0.1:8000/v1`.
-   - Real-time zero-buffering SSE streaming proxy, one-click API key generation (`sk-stq-...`) & auth toggle, smart `enable_thinking=false` + `temperature=0.6` injection, live NVML GPU telemetry, 4 one-click presets, automatic router hot-patching, and built-in speed-test chat!
+4. **Zero-Dependency Web Control Panel, 6-Tier Quality↔Speed Slider & `pi` Pure+Web Mode (`panel/`, `pi-extensions/`)**
+   - Ready to plug directly into **`pi`**, **`dsh`**, OpenAI SDK, Anthropic SDK, or any agent CLI on `http://127.0.0.1:8000/v1`.
+   - **6-Tier Quality ↔ Speed Slider** backed by a 10-point 5-domain 100-pt ablation ([ABLATION_REPORT.md](ABLATION_REPORT.md)): slide from **Tier 0 (`100/100 @ 22.4 tok/s`, 100% lossless)** → **Tier 3 (`85/100 @ 71.6 tok/s, peak 101.3 tok/s`)** → **Tier 5 (`60–104 tok/s` draft)**.
+   - Real-time zero-buffering SSE streaming proxy, instant **Pure Mode** (`strip_system_prompt` / `strip_tools`), toggleable CoT thinking, zero-dep `pi` `web_search` + `web_fetch` extension (`pi-extensions/web-tools.ts`), live NVML GPU telemetry, and automatic router hot-patching.
 
 ---
 

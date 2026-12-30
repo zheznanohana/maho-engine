@@ -1,7 +1,9 @@
 # Qwen4-35B-A3B STQ on RTX 3060 Laptop 6GB — 10-Point Quality ↔ Speed Ablation Report
 
-**Hardware**: NVIDIA GeForce RTX 3060 Laptop GPU (6 GB VRAM, ReBAR 8 GiB, PCIe Gen4 ×8) · Intel Core i7-11800H (8C/16T AVX-512) · 16 GB DDR4-3200 · WD Blue SN570 NVMe SSD  
+**Hardware**: NVIDIA GeForce RTX 3060 Laptop GPU (6 GB VRAM, **ReBAR 8192 MiB**, PCIe Gen4 ×8, **Ampere full BF16 Tensor Core unlocked** via [`nv-uefi-unlocker/ssdiag`](https://github.com/physicsdolphin/nv-uefi-unlocker/blob/main/tools/ssdiag/README.md) *wurawaza*) · Intel Core i7-11800H (8C/16T AVX-512) · 16 GB DDR4-3200 · WD Blue SN570 NVMe SSD  
 **Engine**: Basalt `v0.11.0-ampere.4` + Stage 3B Bilingual NVFP4 `DFlash2-ZH` (`-152 MiB VRAM`, `+19.1%` lossless draft acceptance) · `128K` context (`--kv nvfp4 --kv-resident 20480`) · Pure Mode (zero bloated system prompt)
+
+> **Important Hardware Note (BF16 Tensor Core Unlock):** Stock consumer GeForce RTX 30-series (Ampere) GPUs artificially halve BF16 Tensor Core throughput in firmware/driver. This rig runs with **full Ampere BF16 compute unlocked** (`nv-uefi-unlocker` / `ssdiag` *wurawaza*) + **Resizable BAR (8 GiB)**, which significantly accelerates BF16 prefill (`310–356 tok/s`) and dense/attention/draft compute on 6 GB VRAM. Unmodified stock RTX 3060 Laptops may see slower prefill and slightly lower peak decode throughput.
 
 ---
 
